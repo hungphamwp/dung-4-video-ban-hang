@@ -31,6 +31,8 @@ Tạo thư mục `<tên video>-4-ban` cạnh video, gồm `phu-de.json` (lời t
 
 Sửa chính tả trong `phu-de.json`: chỉ sửa `chu`, giữ nguyên `tu` và `den`. Máy hay nghe nhầm tiếng miền Nam và từ bán hàng, ví dụ "êm chanh" là "êm chân", "vợ hàng" là "giỏ hàng", "cả xét" là "cả set", "thoại mãi" là "thoải mái".
 
+Dòng nào ngắt đôi 1 từ hay 1 cụm ("thoải" / "mái lắm") thì gộp 2 dòng liền nhau: lấy `tu` của dòng đầu, `den` của dòng sau.
+
 Giữ đúng lời người nói, kể cả tiếng địa phương. Từ nào không chắc, nhất là **giá, chất liệu, size**, thì hỏi người dùng, không đoán.
 
 ## Bước 3. Lập 4 bản
