@@ -23,7 +23,9 @@ Vừa cài xong mà chưa gọi được `uv` thì dùng đường dẫn đầy 
 uv run "<SKILL>/scripts/dung_video.py" phan-tich "<video>"
 ```
 
-Tạo thư mục `<tên video>-4-ban` cạnh video, gồm `phu-de.json` (lời thoại kèm mốc giây) và `khung-hinh.jpg` (hình kèm mốc giây). Lệnh có thể chạy vài phút: đặt thời gian chờ 10 phút hoặc chạy nền. Máy yếu thì thêm `--model small`, chữ sẽ sai nhiều hơn.
+Tạo thư mục `<tên video>-4-ban` cạnh video, gồm `phu-de.json` (lời thoại kèm mốc giây), `tung-tu.json` (mốc của từng từ, không sửa) và `khung-hinh.jpg` (hình kèm mốc giây). Lệnh có thể chạy vài phút: đặt thời gian chờ 10 phút hoặc chạy nền. Máy yếu thì thêm `--model small`, chữ sẽ sai nhiều hơn.
+
+File gửi qua Messenger hoặc Zalo thường bị nén còn 576x1024. Gặp video nhỏ hơn 1080x1920 thì vẫn làm, nhưng báo người dùng gửi file gốc trong điện thoại để nét hơn.
 
 **Phải mở xem `khung-hinh.jpg`** để biết sản phẩm nằm ở đâu, giây nào rõ nhất.
 
@@ -33,7 +35,7 @@ Sửa chính tả trong `phu-de.json`: chỉ sửa `chu`, giữ nguyên `tu` và
 
 Dòng nào ngắt đôi 1 từ hay 1 cụm ("thoải" / "mái lắm") thì gộp 2 dòng liền nhau: lấy `tu` của dòng đầu, `den` của dòng sau.
 
-Dòng dài tự chia 2 hàng. Nếu hàng ngắt giữa từ ghép ("đàng" / "hoàng") thì thêm `\n` vào `chu` ở chỗ muốn ngắt.
+Dòng dài tự chia 2 hàng. Nếu hàng ngắt giữa từ ghép ("đàng" / "hoàng") thì thêm `\n` vào `chu` ở chỗ muốn ngắt. Dòng dài quá 45 ký tự sẽ thành 3 hàng: tách thành 2 dòng, lấy mốc giây của từ trong `tung-tu.json`.
 
 Giữ đúng lời người nói, kể cả tiếng địa phương. Từ nào không chắc, nhất là **giá, chất liệu, size**, thì hỏi người dùng, không đoán.
 
@@ -72,8 +74,7 @@ Ghi `ke-hoach.json` vào cùng thư mục với `phu-de.json`:
       "phu_de": true,
       "doan": [
         {"tu": 0, "den": 5.94},
-        {"tu": 19.98, "den": 22.74, "zoom": 1.25, "x": 0.1, "y": 0.4,
-         "nhan": [{"tu": 20.2, "den": 22, "x": 0.3, "y": 0.3, "chu": "Đế xuồng", "huong": "phai"}]}
+        {"tu": 19.98, "den": 22.74, "zoom": 1.25, "x": 0.1, "y": 0.4}
       ]
     }
   ]
@@ -82,11 +83,11 @@ Ghi `ke-hoach.json` vào cùng thư mục với `phu-de.json`:
 
 - `kieu`, mỗi bản 1 kiểu:
   - `gon`: chữ đậm gọn gàng, hợp bản nêu vấn đề
-  - Dòng 1 của `tap-chi` và `dam` là chữ nghiêng kiểu cổ, tránh để số ở dòng này
   - `tap-chi`: chữ nghiêng mảnh đi với chữ đậm viết hoa, hợp thời trang, cận cảnh
   - `tre`: chữ tròn dày, nhấn hồng, trẻ trung, hợp bản câu hỏi
   - `dam`: chữ cao đậm, nhấn vàng, hợp bản giá
-- `nhan` (không bắt buộc): chấm và nét mảnh chỉ vào 1 chi tiết sản phẩm. `x`, `y` từ 0 đến 1 tính trên khung hình đã phóng, `huong` là `phai` hoặc `trai`. Chỉ dùng khi sản phẩm gần như đứng yên trong 1–2 giây, mỗi bản tối đa 2 nhãn, chữ không được đè lên mặt. Phải xem lại khung hình đúng giây đó.
+  - Dòng 1 của `tap-chi` và `dam` là chữ nghiêng, số ở đó bị lùn: đưa số xuống dòng 2
+- `nhan` (không bắt buộc, đặt trong 1 đoạn, ví dụ `"nhan": [{"tu": 20.2, "den": 22, "x": 0.3, "y": 0.3, "chu": "Đế xuồng", "huong": "phai"}]`): chấm và nét mảnh chỉ vào 1 chi tiết sản phẩm. `x`, `y` từ 0 đến 1 tính trên khung hình đã phóng, `huong` là `phai` hoặc `trai`. Chỉ dùng khi sản phẩm gần như đứng yên trong 1–2 giây, mỗi bản tối đa 2 nhãn, chữ không được đè lên mặt. Người cầm sản phẩm hay lắc tay nên nhãn dễ chỉ trượt: xem lại khung hình đúng giây đó, trượt thì bỏ nhãn.
 - `mui_ten`: mũi tên chỉ giỏ hàng góc trái ở cuối video, mặc định bật. Đặt `false` nếu link không nằm góc trái.
 - `chinh_mau`: chỉnh tươi nhẹ, mặc định bật. Đặt `false` nếu màu sản phẩm bị lệch so với thật.
 - Phụ đề tự bật từng từ theo giọng nói, hình tự làm nét và trôi máy nhẹ, không cần khai báo.
@@ -102,7 +103,7 @@ uv run "<SKILL>/scripts/dung_video.py" dung "<thư mục>/ke-hoach.json"
 
 Thêm `--chi 2-can-canh` để dựng lại 1 bản. Có dòng `CẢNH BÁO` cắt giữa câu thì sửa mốc rồi dựng lại.
 
-**Mở cả 4 ảnh `*-xem.jpg`** và kiểm: tiêu đề không che mặt, sản phẩm không bị cắt mất khi phóng, chữ đúng dấu, chữ cuối hiện đúng lúc. Sai thì sửa kế hoạch và dựng lại bản đó trước khi báo.
+**Mở cả 4 ảnh `*-xem.jpg`** và kiểm: tiêu đề không che mặt, sản phẩm không bị cắt mất khi phóng, chữ đúng dấu, chữ cuối hiện đúng lúc, màu sản phẩm giống thật. Sai thì sửa kế hoạch và dựng lại bản đó trước khi báo.
 
 ## Bước 5. Bàn giao
 

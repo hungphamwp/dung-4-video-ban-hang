@@ -16,6 +16,14 @@ Cài tay: bấm **Code → Download ZIP**, giải nén, chép thư mục `skills
 - Mac: `~/.claude/skills/`
 - Windows: `C:\Users\<tên máy>\.claude\skills\`
 
+## Cập nhật bản mới
+
+Đã cài trước đó thì dán vào Claude Code:
+
+```
+Cập nhật skill dung-4-video-ban-hang trong .claude/skills của mình bằng bản mới nhất ở https://github.com/hungphamwp/dung-4-video-ban-hang , thay toàn bộ thư mục cũ.
+```
+
 ## Sử dụng
 
 Mở thư mục có video trong Claude Code rồi nhắn:
