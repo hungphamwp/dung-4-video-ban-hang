@@ -33,6 +33,8 @@ Sửa chính tả trong `phu-de.json`: chỉ sửa `chu`, giữ nguyên `tu` và
 
 Dòng nào ngắt đôi 1 từ hay 1 cụm ("thoải" / "mái lắm") thì gộp 2 dòng liền nhau: lấy `tu` của dòng đầu, `den` của dòng sau.
 
+Dòng dài tự chia 2 hàng. Nếu hàng ngắt giữa từ ghép ("đàng" / "hoàng") thì thêm `\n` vào `chu` ở chỗ muốn ngắt.
+
 Giữ đúng lời người nói, kể cả tiếng địa phương. Từ nào không chắc, nhất là **giá, chất liệu, size**, thì hỏi người dùng, không đoán.
 
 ## Bước 3. Lập 4 bản
@@ -47,7 +49,7 @@ Giữ đúng lời người nói, kể cả tiếng địa phương. Từ nào k
 Quy tắc:
 - 4 bản phải **mở đầu bằng 4 đoạn khác nhau** và khác thứ tự. Chỉ đổi màu chữ hay lật hình thì không tính là bản mới, dễ bị coi là nội dung trùng lặp.
 - Cắt đúng ranh giới câu: `tu` và `den` của đoạn lấy theo mốc trong `phu-de.json`. Đọc liền lời của các đoạn phải nghe xuôi, không mở đầu bằng câu cụt.
-- Tiêu đề tối đa 2 dòng, mỗi dòng khoảng 18 ký tự, dùng `\n` để xuống dòng.
+- Tiêu đề đúng 2 dòng, cách nhau bằng `\n`: dòng 1 là chữ nhỏ dẫn vào, dòng 2 là **ý mạnh nhất, tối đa 16 ký tự**, được phóng to. Chữ càng ngắn càng to và đẹp.
 - **Chỉ viết điều có trong lời thoại hoặc người dùng đã nói.** Không bịa giá, khuyến mãi, công dụng, số lượng còn.
 - Video nói ít hơn 15 giây thì báo trước là 4 bản sẽ khá giống nhau, gợi ý quay thêm 3–4 cảnh cận.
 
@@ -61,23 +63,33 @@ Ghi `ke-hoach.json` vào cùng thư mục với `phu-de.json`:
   "ban": [
     {
       "ten": "1-van-de",
-      "kieu": "trang",
-      "tieu_de": "Chụp hình Tết\nmà sợ đau chân?",
+      "kieu": "gon",
+      "tieu_de": "Chụp hình Tết\nsợ đau chân?",
       "tieu_de_giay": 3,
-      "chu_cuoi": "Bấm giỏ hàng góc trái",
-      "chu_cuoi_giay": 3,
+      "chu_cuoi": "Bấm giỏ hàng\ngóc trái",
+      "chu_cuoi_giay": 2.2,
       "toc_do": 1.0,
       "phu_de": true,
       "doan": [
         {"tu": 0, "den": 5.94},
-        {"tu": 19.98, "den": 22.74, "zoom": 1.25, "x": 0.1, "y": 0.4}
+        {"tu": 19.98, "den": 22.74, "zoom": 1.25, "x": 0.1, "y": 0.4,
+         "nhan": [{"tu": 20.2, "den": 22, "x": 0.3, "y": 0.3, "chu": "Đế xuồng", "huong": "phai"}]}
       ]
     }
   ]
 }
 ```
 
-- `kieu`: `trang`, `den`, `vang`, `do`. Mỗi bản 1 kiểu.
+- `kieu`, mỗi bản 1 kiểu:
+  - `gon`: chữ đậm gọn gàng, hợp bản nêu vấn đề
+  - Dòng 1 của `tap-chi` và `dam` là chữ nghiêng kiểu cổ, tránh để số ở dòng này
+  - `tap-chi`: chữ nghiêng mảnh đi với chữ đậm viết hoa, hợp thời trang, cận cảnh
+  - `tre`: chữ tròn dày, nhấn hồng, trẻ trung, hợp bản câu hỏi
+  - `dam`: chữ cao đậm, nhấn vàng, hợp bản giá
+- `nhan` (không bắt buộc): chấm và nét mảnh chỉ vào 1 chi tiết sản phẩm. `x`, `y` từ 0 đến 1 tính trên khung hình đã phóng, `huong` là `phai` hoặc `trai`. Chỉ dùng khi sản phẩm gần như đứng yên trong 1–2 giây, mỗi bản tối đa 2 nhãn, chữ không được đè lên mặt. Phải xem lại khung hình đúng giây đó.
+- `mui_ten`: mũi tên chỉ giỏ hàng góc trái ở cuối video, mặc định bật. Đặt `false` nếu link không nằm góc trái.
+- `chinh_mau`: chỉnh tươi nhẹ, mặc định bật. Đặt `false` nếu màu sản phẩm bị lệch so với thật.
+- Phụ đề tự bật từng từ theo giọng nói, hình tự làm nét và trôi máy nhẹ, không cần khai báo.
 - `zoom` 1 đến 1.6. `x`, `y` từ 0 đến 1 là vùng giữ lại khi phóng: `x` 0 là mép trái, 1 là mép phải. Phóng vào phía có sản phẩm. Xen đoạn phóng với đoạn thường để chỗ cắt trông tự nhiên.
 - `toc_do` 0.8 đến 1.3. Trên 1.1 nghe bắt đầu gấp.
 - `chu_cuoi` phải khớp với chỗ đặt link thật của người dùng.
@@ -94,4 +106,4 @@ Thêm `--chi 2-can-canh` để dựng lại 1 bản. Có dòng `CẢNH BÁO` c�
 
 ## Bước 5. Bàn giao
 
-Báo nơi lưu 4 file `.mp4`, mỗi bản 1 dòng nội dung, kèm 1 dòng mô tả và 3–5 hashtag cho từng video. Nhắc xem lại có tiếng trước khi đăng, và đăng cách nhau thay vì cùng lúc. Skill này không tự đăng bài. Video gốc luôn được giữ nguyên.
+Báo nơi lưu 4 file `.mp4`, mỗi bản 1 dòng nội dung, kèm 1 dòng mô tả và 3–5 hashtag cho từng video. Gợi ý thêm nhạc đang thịnh hành ngay trong TikTok, âm lượng khoảng 10% để không át giọng. Nhắc xem lại có tiếng trước khi đăng, và đăng cách nhau thay vì cùng lúc. Skill này không tự đăng bài. Video gốc luôn được giữ nguyên.

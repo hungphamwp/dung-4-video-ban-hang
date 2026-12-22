@@ -10,11 +10,12 @@
 Không cần cài ffmpeg hay Python riêng: uv tự tải. Video gốc không bao giờ bị sửa.
 """
 import argparse, json, re, subprocess, sys, tempfile
+from functools import lru_cache
 from pathlib import Path
 
 import imageio_ffmpeg
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 for luong in (sys.stdout, sys.stderr):
     luong.reconfigure(encoding="utf-8", errors="replace")
@@ -23,13 +24,16 @@ FF = imageio_ffmpeg.get_ffmpeg_exe()
 FONT = Path(__file__).resolve().parent.parent / "font"
 W, H, FPS = 1080, 1920, 30
 LE = 120            # chừa 2 bên, tránh cột nút bên phải của TikTok
-Y_TIEU_DE = 230     # mép trên của tiêu đề
-Y_PHU_DE = 1380     # mép dưới của phụ đề, phía trên vùng mô tả của TikTok
-KIEU = {            # chữ tiêu đề, nền tiêu đề, chữ phụ đề
-    "trang": ("#111111", "#FFFFFF", "#FFFFFF"),
-    "den": ("#FFFFFF", "#111111", "#FFFFFF"),
-    "vang": ("#111111", "#FFD84D", "#FFE88A"),
-    "do": ("#FFFFFF", "#C8102E", "#FFFFFF"),
+Y_TIEU_DE = 245     # chân dòng nhỏ của tiêu đề
+Y_PHU_DE = 1400     # chân dòng cuối của phụ đề, phía trên vùng mô tả của TikTok
+MONT, PLAY, ANTON, PHUDU, BVN = ("Montserrat.ttf", "PlayfairDisplay-Italic.ttf", "Anton.ttf",
+                                 "Phudu.ttf", "BeVietnamPro-ExtraBold.ttf")
+# mỗi kiểu: dòng nhỏ, dòng lớn (font, độ đậm, cỡ tối đa, viết hoa), phụ đề (font, độ đậm, cỡ, viết hoa), màu nhấn
+KIEU = {
+    "gon": ((MONT, 600, 62, False), (MONT, 900, 112, False), (MONT, 800, 66, False), "#FFE27A"),
+    "tap-chi": ((PLAY, 600, 90, False), (MONT, 900, 140, True), (MONT, 800, 66, False), "#FFC9A3"),
+    "tre": ((PHUDU, 700, 88, True), (PHUDU, 900, 140, True), (PHUDU, 700, 78, True), "#FF9DBB"),
+    "dam": ((PLAY, 600, 86, False), (ANTON, None, 168, True), (BVN, None, 68, False), "#FFE27A"),
 }
 
 
@@ -118,7 +122,10 @@ def phan_tich(a):
             loi("không tách được tiếng: " + r.stderr.decode("utf-8", "replace")[-500:])
         doan, _ = m.transcribe(np.frombuffer(r.stdout, np.float32), language=a.ngon_ngu, word_timestamps=True, vad_filter=True,
                                condition_on_previous_text=False)
-        dong = chia_dong([(w.start, w.end, w.word.strip()) for d in doan for w in d.words or [] if w.word.strip()])
+        tu = [(round(float(w.start), 2), round(float(w.end), 2), w.word.strip())
+              for d in doan for w in d.words or [] if w.word.strip()]
+        (ra / "tung-tu.json").write_text(json.dumps(tu, ensure_ascii=False), encoding="utf-8")
+        dong = chia_dong(tu)
     f_pd.write_text(json.dumps(dong, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({**tt, "video": str(video), "thu_muc": str(ra), "so_dong": len(dong)}, ensure_ascii=False))
     for d in dong:
@@ -153,41 +160,162 @@ def xuong_dong(chu, font, rong):
     return ra
 
 
-def anh_chu(chu, kieu, loai, ra):
-    """Vẽ 1 lớp chữ trong suốt cỡ khung hình (không phụ thuộc bản ffmpeg có drawtext hay không)."""
-    mau_td, nen_td, mau_pd = KIEU[kieu]
-    im = Image.new("RGBA", (W, H))
-    d = ImageDraw.Draw(im)
-    rong = W - 2 * LE
-    if loai == "phu-de":
-        font = ImageFont.truetype(str(FONT / "BeVietnamPro-Bold.ttf"), 60)
-        dong = xuong_dong(chu, font, rong)
-        cao = 80
-        y = Y_PHU_DE - cao * len(dong)
-        for x in dong:
-            d.text((W / 2, y + cao / 2), x, font=font, fill=mau_pd, anchor="mm",
-                   stroke_width=6, stroke_fill="#000000")
-            y += cao
-    else:
-        co = 74
-        while True:
-            font = ImageFont.truetype(str(FONT / "BeVietnamPro-Bold.ttf"), co)
-            dong = xuong_dong(chu, font, rong - 60)
-            if (len(dong) <= 3 and max(map(font.getlength, dong)) <= rong - 60) or co <= 44:
-                break
-            co -= 4
-        cao = int(co * 1.42)
+@lru_cache(None)
+def phong(ten, dam, co):
+    f = ImageFont.truetype(str(FONT / ten), co)
+    if dam:
+        f.set_variation_by_axes([dam])
+    return f
+
+
+def vua(chu, kieu, rong):
+    """Font lớn nhất (không quá cỡ tối đa) để cả dòng nằm trong bề rộng."""
+    ten, dam, co, hoa = kieu
+    chu = chu.upper() if hoa else chu
+    while co > 40 and phong(ten, dam, co).getlength(chu) > rong:
+        co -= 2
+    return chu, phong(ten, dam, co), co
+
+
+@lru_cache(None)
+def manh(chu, f, mau):
+    """1 mảnh chữ có bóng mềm. Trả về ảnh và vị trí gốc (trái, chân chữ) trong ảnh."""
+    le = 44
+    len_tren = int(f.size * 1.45)
+    im = Image.new("RGBA", (int(f.getlength(chu)) + 2 * le, len_tren + int(f.size * 0.5) + le))
+    bong = Image.new("RGBA", im.size)
+    ImageDraw.Draw(bong).text((le, len_tren + 5), chu, font=f, fill=(0, 0, 0, 200), anchor="ls",
+                              stroke_width=3, stroke_fill=(0, 0, 0, 200))
+    im.alpha_composite(bong.filter(ImageFilter.GaussianBlur(9)))
+    ImageDraw.Draw(im).text((le, len_tren), chu, font=f, fill=mau, anchor="ls")
+    return im, le, len_tren
+
+
+def dan(khung, chu, f, mau, x, y, to=1.0, mo=1.0):
+    """Dán chữ: x là mép trái, y là chân chữ; phóng quanh tâm chữ."""
+    im, gx, gy = manh(chu, f, mau)
+    rong = f.getlength(chu)
+    if to != 1:
+        im = im.resize((max(1, round(im.width * to)), max(1, round(im.height * to))), Image.LANCZOS)
+    if mo < 1:
+        im = im.copy()
+        im.putalpha(im.getchannel("A").point(lambda v: int(v * max(0, mo))))
+    tam_y = y - f.size * 0.35
+    px = round(x + rong / 2 - (gx + rong / 2) * to)
+    py = round(tam_y - (gy - f.size * 0.35) * to)
+    khung.alpha_composite(im, (max(0, px), max(0, py)), (max(0, -px), max(0, -py)))
+
+
+def em(t):
+    """Chuyển động chậm dần, t từ 0 đến 1."""
+    return 1 - (1 - min(1, max(0, t))) ** 3
+
+
+def bat(t):
+    """Độ phóng của 1 từ vừa bật ra."""
+    return 1.0 if t >= 0.16 else 0.78 + 0.30 * em(t / 0.08) if t < 0.08 else 1.08 - 0.08 * (t - 0.08) / 0.08
+
+
+def moc_tung_tu(p, tung_tu):
+    """Giây bắt đầu của từng từ trong 1 dòng; đã sửa chữ làm lệch số từ thì chia theo độ dài."""
+    chu = p["chu"].split()
+    goc = [w[0] for w in tung_tu if p["tu"] - 0.06 <= w[0] < p["den"] - 0.02]
+    if len(goc) == len(chu):
+        return goc
+    tong, ra, dem = sum(len(c) + 1 for c in chu), [], 0
+    for c in chu:
+        ra.append(p["tu"] + (p["den"] - p["tu"]) * dem / tong)
+        dem += len(c) + 1
+    return ra
+
+
+class LopChu:
+    """Vẽ lớp chữ động trong suốt theo thời gian."""
+
+    def __init__(self, kieu, phu_de, tieu_de, nhan):
+        self.nho, self.lon, (ten, dam, co, self.hoa), self.nhan_mau = KIEU[kieu]
+        self.f = phong(ten, dam, co)
+        self.cao = int(co * 1.32)
+        self.phu_de = [self.xep(*x) for x in phu_de]
+        self.tieu_de, self.nhan = tieu_de, nhan
+        self.trong = Image.new("RGBA", (W, H)).tobytes()
+
+    def xep(self, t1, t2, chu, moc):
+        chu = chu.upper() if self.hoa else chu
+        dong, ra, i = xuong_dong(chu, self.f, W - 2 * LE), [], 0
+        for k, d in enumerate(dong):
+            x = (W - self.f.getlength(d)) / 2
+            y = Y_PHU_DE - self.cao * (len(dong) - 1 - k)
+            tu = d.split()
+            for j, c in enumerate(tu):
+                ra.append((c.strip(",;:"), x + self.f.getlength(" ".join(tu[:j]) + (" " if j else "")), y, moc[i]))
+                i += 1
+        return t1, t2, ra
+
+    def ve_tieu_de(self, k, t, t1, t2, chu, mui_ten):
+        # tiêu đề đầu video hiện sẵn từ khung đầu để dùng làm ảnh bìa
+        a, ra = t - t1 + (0.45 if t1 == 0 else 0), min(1, (t2 - t) / 0.2)
+        dong = [x.strip() for x in chu.split("\n") if x.strip()]
         y = Y_TIEU_DE
-        # vẽ hết nền trước để nền dòng dưới không che dấu nặng của dòng trên
-        for lop in ("nen", "chu"):
-            for i, x in enumerate(dong):
-                r = font.getlength(x) / 2 + 30
-                y0 = y + i * cao
-                if lop == "nen":
-                    d.rectangle((W / 2 - r, y0, W / 2 + r, y0 + cao), fill=nen_td)
-                else:
-                    d.text((W / 2, y0 + cao / 2), x, font=font, fill=mau_td, anchor="mm")
-    im.save(ra)
+        for i, d in enumerate(dong):
+            lon = i == len(dong) - 1
+            c, f, co = vua(d, self.lon if lon else self.nho, W - 2 * 90)
+            if i:
+                y += int(co * (1.16 if lon else 1.1))
+            v = em((a - i * 0.09) / 0.3)
+            if v > 0:
+                dan(k, c, f, self.nhan_mau if lon and mui_ten else "#FFFFFF", (W - f.getlength(c)) / 2,
+                    y + (1 - v) * 46, 0.9 + 0.1 * v, v * ra)
+        if mui_ten:     # mũi tên nhún, chỉ xuống góc trái nơi đặt giỏ hàng
+            v = em((a - 0.25) / 0.3) * ra
+            if v > 0:
+                n = 14 * abs(((a * 1.6) % 1) * 2 - 1)
+                m = Image.new("RGBA", (200, 200))
+                d = ImageDraw.Draw(m)
+                for mau, day in (((0, 0, 0, 90), 22), ((255, 255, 255, 255), 13)):
+                    d.line((150, 40, 52, 146), fill=mau, width=day)
+                    d.line((52, 78, 50, 148, 122, 146), fill=mau, width=day, joint="curve")
+                m.putalpha(m.getchannel("A").point(lambda q: int(q * v)))
+                k.alpha_composite(m, (int(70 - n), int(1430 + n)))
+
+    def ve_nhan(self, k, t, n):
+        """Nhãn chỉ chi tiết sản phẩm: chấm tròn, nét mảnh, chữ."""
+        a, ra = t - n["t1"], min(1, (n["t2"] - t) / 0.2)
+        v = em(a / 0.35)
+        x, y = n["x"] * W, n["y"] * H
+        phai = n.get("huong", "phai") == "phai"
+        l = Image.new("RGBA", (W, H))
+        d = ImageDraw.Draw(l)
+        r = 20 + 14 * ((a * 1.1) % 1)
+        d.ellipse((x - r, y - r, x + r, y + r), outline=(255, 255, 255, int(200 * (1 - (a * 1.1) % 1))), width=4)
+        d.ellipse((x - 11, y - 11, x + 11, y + 11), fill="#FFFFFF")
+        dx, dy = (90 if phai else -90) * v, -90 * v
+        f = phong(MONT, 700, 46)
+        rong = f.getlength(n["chu"]) + 20
+        cuoi = x + dx + (rong if phai else -rong) * v
+        d.line((x, y, x + dx, y + dy, cuoi, y + dy), fill="#FFFFFF", width=4, joint="curve")
+        l.putalpha(l.getchannel("A").point(lambda q: int(q * ra)))
+        k.alpha_composite(l)
+        dan(k, n["chu"], f, "#FFFFFF", min(x + dx, x + dx + (rong if phai else -rong)) + 10, y + dy - 18,
+            1, em((a - 0.2) / 0.3) * ra)
+
+    def khung(self, t):
+        td = [x for x in self.tieu_de if x[0] <= t < x[1]]
+        nh = [x for x in self.nhan if x["t1"] <= t < x["t2"]]
+        pd = [x for x in self.phu_de if x[0] <= t < x[1]]
+        if not (td or nh or pd):
+            return self.trong
+        k = Image.new("RGBA", (W, H))
+        for n in nh:
+            self.ve_nhan(k, t, n)
+        for x in td:
+            self.ve_tieu_de(k, t, *x)
+        for _, _, tu in pd[-1:]:
+            da_noi = [i for i, w in enumerate(tu) if w[3] <= t]
+            for i in da_noi:
+                c, x, y, m = tu[i]
+                dan(k, c, self.f, self.nhan_mau if i == da_noi[-1] else "#FFFFFF", x, y, bat(t - m))
+        return k.tobytes()
 
 
 def noi_mep(doan, phu_de, dai):
@@ -207,7 +335,7 @@ def kiem(kh, phu_de, dai):
         n = b.get("ten", "")
         if not re.fullmatch(r"[a-z0-9-]+", n):
             sai.append(f"tên bản '{n}' chỉ được dùng chữ thường không dấu, số và gạch ngang")
-        if b.get("kieu", "trang") not in KIEU:
+        if b.get("kieu", "gon") not in KIEU:
             sai.append(f"{n}: kiểu phải là một trong {', '.join(KIEU)}")
         if not 0.8 <= b.get("toc_do", 1) <= 1.3:
             sai.append(f"{n}: toc_do phải từ 0.8 đến 1.3")
@@ -228,59 +356,90 @@ def kiem(kh, phu_de, dai):
         print("CẢNH BÁO:", x)
 
 
-def dung_ban(b, video, tt, phu_de, ra):
+def nen_toi(f):
+    """Làm tối nhẹ mép trên và vùng phụ đề để chữ nổi mà không cần viền dày."""
+    cot = Image.new("L", (1, H))
+    for y in range(H):
+        cot.putpixel((0, y), int(max(0, 1 - y / 620) * 130 + max(0, (y - 1050) / (H - 1050)) * 150))
+    den = Image.new("L", (W, H), 0)
+    Image.merge("RGBA", (den, den, den, cot.resize((W, H)))).save(f)
+
+
+def dung_ban(b, video, tt, phu_de, tung_tu, ra):
     toc = b.get("toc_do", 1)
-    kieu = b.get("kieu", "trang")
-    loc, noi, lop, moc = [], "", [], 0.0
-    mau = ("zscale=t=linear:npl=100,format=gbrpf32le,tonemap=hable:desat=0,"
-           "zscale=p=bt709:t=bt709:m=bt709:r=tv,") if tt["hdr"] else ""
-    vao = []
+    loc, noi, vao, chu, nhan, moc = [], "", [], [], [], 0.0
+    hdr = ("zscale=t=linear:npl=100,format=gbrpf32le,tonemap=hable:desat=0,"
+           "zscale=p=bt709:t=bt709:m=bt709:r=tv,format=yuv420p,") if tt["hdr"] else ""
+    mau = "eq=contrast=1.06:saturation=1.08:gamma=1.04," if b.get("chinh_mau", True) else ""
     for i, d in enumerate(b["doan"]):
         s, e = noi_mep(d, phu_de, tt["dai"])
         z, x, y = d.get("zoom", 1), d.get("x", 0.5), d.get("y", 0.5)
         w2, h2 = round(W * z / 2) * 2, round(H * z / 2) * 2
-        dai = (e - s) / toc
-        vao += ["-ss", f"{s:.3f}", "-t", f"{e - s:.3f}", "-i", video]
-        loc.append(f"[{i}:v:0]{mau}scale={w2}:{h2}:force_original_aspect_ratio=increase,"
-                   f"crop={W}:{H}:(iw-ow)*{x}:(ih-oh)*{y},setsar=1,setpts=(PTS-STARTPTS)/{toc},"
-                   f"fps={FPS},format=yuv420p[v{i}]")
+        khung = max(1, round((e - s) / toc * FPS))      # làm tròn theo khung để tiếng và chữ không lệch dần
+        dai = khung / FPS
+        # máy quay trôi chậm vào hoặc ra, đầu mỗi đoạn cắt có 1 nhịp phóng nhẹ
+        troi = f"0.05*on/{khung}" if i % 2 == 0 else f"0.05*(1-on/{khung})"
+        zz = f"(1+{troi}" + (f"+0.07*exp(-on/3.5))" if i else ")")
+        t0, t1 = f"W*{x}*(1-1/{zz})", f"W*{x}*(1-1/{zz})+W/{zz}"
+        u0, u1 = f"H*0.4*(1-1/{zz})", f"H*0.4*(1-1/{zz})+H/{zz}"
+        vao += ["-ss", f"{s:.3f}", "-t", f"{e - s + 0.1:.3f}", "-i", video]
+        loc.append(f"[{i}:v:0]{hdr}hqdn3d=1.5:1.5:4:4,scale={w2}:{h2}:force_original_aspect_ratio=increase:flags=lanczos,"
+                   f"crop={W}:{H}:(iw-ow)*{x}:(ih-oh)*{y},setsar=1,setpts=(PTS-STARTPTS)/{toc},fps={FPS},"
+                   f"tpad=stop_mode=clone:stop_duration=1,trim=end_frame={khung},cas=0.4,{mau}"
+                   f"perspective=x0='{t0}':y0='{u0}':x1='{t1}':y1='{u0}':x2='{t0}':y2='{u1}':x3='{t1}':y3='{u1}'"
+                   f":interpolation=cubic:eval=frame,format=yuv420p[v{i}]")
         if tt["co_tieng"]:
             loc.append(f"[{i}:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,"
-                       f"atempo={toc},afade=t=in:d=0.02,afade=t=out:st={max(0, dai - 0.03):.3f}:d=0.03[a{i}]")
+                       f"atempo={toc},apad,atrim=end={dai:.4f},afade=t=in:d=0.02,"
+                       f"afade=t=out:st={max(0, dai - 0.03):.3f}:d=0.03[a{i}]")
         noi += f"[v{i}]" + (f"[a{i}]" if tt["co_tieng"] else "")
+        ra_t = lambda t: moc + (t - s) / toc
         if b.get("phu_de", True):
             for p in phu_de:
                 a1, b1 = max(p["tu"], d["tu"]), min(p["den"], d["den"])
                 if b1 - a1 > 0.15 and p["chu"].strip():
-                    lop.append([moc + (a1 - s) / toc, moc + (b1 - s) / toc, p["chu"], "phu-de"])
+                    chu.append([ra_t(a1), ra_t(b1), p["chu"], [ra_t(max(m, a1)) for m in moc_tung_tu(p, tung_tu)]])
+        for n in d.get("nhan", []):
+            nhan.append({**n, "t1": ra_t(n["tu"]), "t2": ra_t(n["den"])})
         moc += dai
-    for i in range(len(lop) - 1):   # giữ dòng tới dòng sau để chữ không nháy
-        if 0 < lop[i + 1][0] - lop[i][1] < 0.3:
-            lop[i][1] = lop[i + 1][0]
+    for i in range(len(chu) - 1):   # giữ dòng tới dòng sau để chữ không nháy
+        if 0 < chu[i + 1][0] - chu[i][1] < 0.3:
+            chu[i][1] = chu[i + 1][0]
+    td = []
     if b.get("tieu_de"):
-        lop.append([0, min(b.get("tieu_de_giay", 3), moc), b["tieu_de"], "tieu-de"])
+        td.append((0, min(b.get("tieu_de_giay", 3), moc), b["tieu_de"], False))
     if b.get("chu_cuoi"):
-        lop.append([max(0, moc - b.get("chu_cuoi_giay", 3)), moc + 1, b["chu_cuoi"], "tieu-de"])
+        td.append((max(0, moc - b.get("chu_cuoi_giay", 2.5)), moc + 1, b["chu_cuoi"], b.get("mui_ten", True)))
+    lop = LopChu(b.get("kieu", "gon"), chu, td, nhan)
 
-    n = len(b["doan"])
-    am = 1 if tt["co_tieng"] else 0
+    n, am = len(b["doan"]), 1 if tt["co_tieng"] else 0
     loc.append(f"{noi}concat=n={n}:v=1:a={am}[g0]" + ("[am]" if am else ""))
+    loc.append(f"[g0][{n}:v]overlay=0:0[g1];[g1][{n + 1}:v]overlay=0:0:eof_action=pass,format=yuv420p[g2]")
+    if am:
+        loc.append("[am]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[am2]")
+    f_ra = ra / f"{b['ten']}.mp4"
     with tempfile.TemporaryDirectory() as tam:
-        for k, (t1, t2, chu, loai) in enumerate(lop):
-            f = Path(tam) / f"{k}.png"
-            anh_chu(chu, kieu, loai, f)
-            vao += ["-i", f]
-            loc.append(f"[g{k}][{n + k}:v]overlay=0:0:enable='gte(t,{t1:.3f})*lt(t,{t2:.3f})'[g{k + 1}]")
-        if am:
-            loc.append("[am]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[am2]")
-        kich = Path(tam) / "loc.txt"
-        kich.write_text(";\n".join(loc), encoding="utf-8")
-        f_ra = ra / f"{b['ten']}.mp4"
-        ff(*vao, "-/filter_complex", kich, "-map", f"[g{len(lop)}]",
-           *(["-map", "[am2]", "-c:a", "aac", "-b:a", "160k"] if am else []),
-           "-c:v", "libx264", "-crf", 19, "-preset", "medium", "-pix_fmt", "yuv420p",
-           "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-           "-t", f"{moc:.3f}", "-movflags", "+faststart", f_ra)
+        tam = Path(tam)
+        nen_toi(tam / "nen.png")
+        (tam / "loc.txt").write_text(";\n".join(loc), encoding="utf-8")
+        lenh = [FF, "-hide_banner", "-y", *vao, "-i", tam / "nen.png",
+                "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", FPS, "-i", "pipe:0",
+                "-/filter_complex", tam / "loc.txt", "-map", "[g2]",
+                *(["-map", "[am2]", "-c:a", "aac", "-b:a", "192k"] if am else []),
+                "-c:v", "libx264", "-crf", 18, "-preset", "medium", "-colorspace", "bt709",
+                "-color_primaries", "bt709", "-color_trc", "bt709", "-t", f"{moc:.3f}",
+                "-movflags", "+faststart", f_ra]
+        with open(tam / "loi.txt", "wb") as nk:
+            pr = subprocess.Popen([str(c) for c in lenh], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=nk)
+            try:
+                for i in range(round(moc * FPS)):
+                    pr.stdin.write(lop.khung(i / FPS))
+                pr.stdin.close()
+            except OSError:     # ffmpeg dừng giữa chừng, lỗi thật nằm trong nhật ký
+                pass
+            pr.wait()
+        if pr.returncode:
+            loi("ffmpeg báo:\n" + (tam / "loi.txt").read_text(encoding="utf-8", errors="replace")[-1800:])
     that = thong_tin(f_ra)["dai"]
     if abs(that - moc) > 0.3:
         loi(f"{f_ra.name} dài {that}s, kế hoạch là {moc:.1f}s")
@@ -296,12 +455,14 @@ def dung(a):
     tt = thong_tin(video)
     f_pd = f.parent / "phu-de.json"
     phu_de = json.loads(f_pd.read_text(encoding="utf-8-sig")) if f_pd.exists() else []
+    f_tu = f.parent / "tung-tu.json"
+    tung_tu = json.loads(f_tu.read_text(encoding="utf-8")) if f_tu.exists() else []
     kiem(kh, phu_de, tt["dai"])
     chon = [b for b in kh["ban"] if not a.chi or b["ten"] == a.chi]
     if not chon:
         loi(f"không có bản tên {a.chi}")
     for b in chon:
-        dung_ban(b, video, tt, phu_de, f.parent)
+        dung_ban(b, video, tt, phu_de, tung_tu, f.parent)
 
 
 p = argparse.ArgumentParser()

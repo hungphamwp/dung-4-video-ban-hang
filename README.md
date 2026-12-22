@@ -1,6 +1,6 @@
 # Dựng 1 video quay liền thành 4 video bán hàng
 
-Skill cho Claude Code. Đưa vào 1 video người thật cầm sản phẩm nói, nhận về 4 video dọc 1080x1920 khác nhau về đoạn mở đầu, thứ tự cảnh, tiêu đề và độ dài, có phụ đề tiếng Việt.
+Skill cho Claude Code. Đưa vào 1 video người thật cầm sản phẩm nói, nhận về 4 video dọc 1080x1920 khác nhau về đoạn mở đầu, thứ tự cảnh, tiêu đề và độ dài, có phụ đề tiếng Việt bật từng từ theo giọng nói.
 
 **Mới dùng Claude lần đầu:** xem [file PDF hướng dẫn](Huong-dan-Claude-va-cai-skill.pdf), từ mua gói đến ra video đầu tiên.
 
@@ -26,4 +26,4 @@ Mở thư mục có video trong Claude Code rồi nhắn:
 
 Claude đưa 4 phương án để duyệt, sau đó mới dựng. Video được xử lý ngay trên máy. Lời thoại và ảnh khung hình được gửi cho Claude để lập phương án. Video gốc giữ nguyên.
 
-Font Be Vietnam Pro dùng theo giấy phép SIL OFL 1.1. HPB Media, [hmarketing.vn](https://hmarketing.vn)
+Các font Montserrat, Playfair Display, Anton, Phudu, Be Vietnam Pro dùng theo giấy phép SIL OFL 1.1. HPB Media, [hmarketing.vn](https://hmarketing.vn)
